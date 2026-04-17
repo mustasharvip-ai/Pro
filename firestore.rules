@@ -1,0 +1,86 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuth() { return request.auth != null; }
+    function isOwner(uid) { return isAuth() && request.auth.uid == uid; }
+    function getUser() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function isAdmin() { return isAuth() && getUser().role == 'admin_owner'; }
+    function isExpert() { return isAuth() && (getUser().role == 'expert' || getUser().role == 'admin_owner'); }
+    function notBanned() { return isAuth() && getUser().isBanned != true; }
+
+    // Users
+    match /users/{uid} {
+      allow read: if isAuth();
+      allow create: if isOwner(uid);
+      allow update: if isOwner(uid) || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Posts
+    match /posts/{postId} {
+      allow read: if true;
+      allow create: if isAuth() && notBanned() && request.resource.data.userId == request.auth.uid;
+      allow update: if isAuth() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow delete: if isAuth() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    // Comments
+    match /comments/{commentId} {
+      allow read: if true;
+      allow create: if isAuth() && notBanned();
+      allow delete: if isAuth() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    // Videos
+    match /videos/{videoId} {
+      allow read: if true;
+      allow create: if isAuth() && notBanned();
+      allow update: if isAuth() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow delete: if isAuth() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    // Sessions
+    match /sessions/{sessionId} {
+      allow read: if isAuth() && (resource.data.expertId == request.auth.uid || resource.data.clientId == request.auth.uid || isAdmin());
+      allow create: if isAuth() && notBanned();
+      allow update: if isAuth() && (resource.data.expertId == request.auth.uid || resource.data.clientId == request.auth.uid || isAdmin());
+    }
+
+    // Deposit requests
+    match /depositRequests/{reqId} {
+      allow read: if isAuth() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAuth() && notBanned() && request.resource.data.userId == request.auth.uid;
+      allow update: if isAdmin();
+    }
+
+    // Transactions - read only for owner
+    match /transactions/{txId} {
+      allow read: if isAuth() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAdmin();
+    }
+
+    // Notifications
+    match /notifications/{notifId} {
+      allow read: if isAuth() && resource.data.userId == request.auth.uid;
+      allow create: if isAuth();
+      allow update: if isAuth() && resource.data.userId == request.auth.uid;
+    }
+
+    // Admin commands log
+    match /owner_commands/{cmdId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Telemetry - write only
+    match /telemetry_events/{evtId} {
+      allow create: if isAuth();
+      allow read: if isAdmin();
+    }
+
+    // Session notes
+    match /session_notes/{noteId} {
+      allow read, write: if isAuth();
+    }
+  }
+}
